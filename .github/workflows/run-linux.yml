@@ -1,0 +1,63 @@
+name: Linux Runner
+
+on:
+  repository_dispatch:
+    types: [run-frontend, run-linux]
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Target job name'
+        type: choice
+        default: frontend
+        options:
+          - frontend
+      sha:
+        description: '40-char commit SHA (leave empty for default branch HEAD)'
+        type: string
+        default: ''
+      upload_mode:
+        description: 'Private Draft Release upload policy'
+        type: choice
+        default: on-failure
+        options:
+          - on-failure
+          - always
+          - never
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.event.client_payload.job || inputs.job || 'frontend' }}-${{ github.event.client_payload.group || 'manual' }}
+  cancel-in-progress: true
+
+jobs:
+  execute:
+    name: Run Linux CI Job
+    if: github.actor == 'FfmpegZZZ'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Execute isolated job
+        env:
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          JOB_NAME: ${{ github.event.client_payload.job || inputs.job || 'frontend' }}
+          TARGET_SHA: ${{ github.event.client_payload.sha || inputs.sha || '' }}
+          UPLOAD_MODE: ${{ github.event.client_payload.upload_mode || inputs.upload_mode || 'on-failure' }}
+          STATUS_CONTEXT: ${{ github.event.client_payload.context || 'External CI / Frontend' }}
+          GITHUB_RUN_ID_TAG: ${{ github.run_id }}
+        run: |
+          chmod +x scripts/execute-private-job.sh
+          ./scripts/execute-private-job.sh

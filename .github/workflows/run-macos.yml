@@ -1,0 +1,58 @@
+name: macOS Runner
+
+on:
+  repository_dispatch:
+    types: [run-ios]
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Target job name'
+        type: choice
+        default: ios
+        options:
+          - ios
+      sha:
+        description: '40-char commit SHA (leave empty for default branch HEAD)'
+        type: string
+        default: ''
+      upload_mode:
+        description: 'Private Draft Release upload policy'
+        type: choice
+        default: always
+        options:
+          - always
+          - on-failure
+          - never
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.event.client_payload.job || inputs.job || 'ios' }}-${{ github.event.client_payload.group || 'manual' }}
+  cancel-in-progress: true
+
+jobs:
+  execute:
+    name: Run macOS CI Job
+    if: github.actor == 'FfmpegZZZ'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout harness
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Execute isolated job
+        env:
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+          JOB_NAME: ${{ github.event.client_payload.job || inputs.job || 'ios' }}
+          TARGET_SHA: ${{ github.event.client_payload.sha || inputs.sha || '' }}
+          UPLOAD_MODE: ${{ github.event.client_payload.upload_mode || inputs.upload_mode || 'always' }}
+          STATUS_CONTEXT: ${{ github.event.client_payload.context || 'External CI / iOS' }}
+          GITHUB_RUN_ID_TAG: ${{ github.run_id }}
+        run: |
+          chmod +x scripts/execute-private-job.sh
+          ./scripts/execute-private-job.sh
