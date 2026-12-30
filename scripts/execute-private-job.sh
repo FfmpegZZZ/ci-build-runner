@@ -201,44 +201,48 @@ EOF
 chmod 600 "${GIT_CONFIG_TEMP}"
 unset AUTH_B64
 
-checkout_ok=true
-{
+run_checkout() {
   export GIT_TERMINAL_PROMPT=0
   export GIT_CONFIG_GLOBAL="${GIT_CONFIG_TEMP}"
 
-  git -C "${WORK_DIR}" init --initial-branch=main
-  git -C "${WORK_DIR}" remote add origin "${GITHUB_GIT_BASE_URL}/${PRIVATE_REPO}.git"
-  git -C "${WORK_DIR}" sparse-checkout init --cone
-  git -C "${WORK_DIR}" sparse-checkout set tools/ci/remote-runner
+  git -C "${WORK_DIR}" init --initial-branch=main || return 1
+  git -C "${WORK_DIR}" remote add origin "${GITHUB_GIT_BASE_URL}/${PRIVATE_REPO}.git" || return 1
+  git -C "${WORK_DIR}" sparse-checkout init --cone || return 1
+  git -C "${WORK_DIR}" sparse-checkout set tools/ci/remote-runner || return 1
 
   if ! git -C "${WORK_DIR}" fetch --depth 1 --filter=blob:none origin "${TARGET_SHA}"; then
-    # Fallback for servers/local bare repos without partial-clone filter support
-    git -C "${WORK_DIR}" fetch --depth 1 origin "${TARGET_SHA}"
+    git -C "${WORK_DIR}" fetch --depth 1 origin "${TARGET_SHA}" || return 1
   fi
-  git -C "${WORK_DIR}" checkout --detach FETCH_HEAD
+  git -C "${WORK_DIR}" checkout --detach FETCH_HEAD || return 1
 
-  SPARSE_FILE="${WORK_DIR}/tools/ci/remote-runner/sparse-${JOB_NAME}.txt"
-  if [[ -f "${SPARSE_FILE}" ]]; then
-    SPARSE_ARGS=()
+  local sparse_file="${WORK_DIR}/tools/ci/remote-runner/sparse-${JOB_NAME}.txt"
+  if [[ -f "${sparse_file}" ]]; then
+    local sparse_args=()
+    local raw_line line
     while IFS= read -r raw_line || [[ -n "${raw_line}" ]]; do
       line="${raw_line%$'\r'}"
       case "${line}" in
         ""|\#*) continue ;;
         -*|*..*)
           echo "Rejected unsafe sparse path entry" >&2
-          exit 1
+          return 1
           ;;
       esac
-      SPARSE_ARGS+=("${line}")
-    done < "${SPARSE_FILE}"
+      sparse_args+=("${line}")
+    done < "${sparse_file}"
 
-    if [[ "${#SPARSE_ARGS[@]}" -gt 0 ]]; then
-      git -C "${WORK_DIR}" sparse-checkout add -- "${SPARSE_ARGS[@]}"
+    if [[ "${#sparse_args[@]}" -gt 0 ]]; then
+      git -C "${WORK_DIR}" sparse-checkout add -- "${sparse_args[@]}" || return 1
     fi
   else
-    git -C "${WORK_DIR}" sparse-checkout disable
+    git -C "${WORK_DIR}" sparse-checkout disable || return 1
   fi
-} >"${LOG_DIR}/checkout.log" 2>&1 || checkout_ok=false
+}
+
+checkout_ok=true
+if ! run_checkout >"${LOG_DIR}/checkout.log" 2>&1; then
+  checkout_ok=false
+fi
 
 # Immediately purge git credentials and remote reference before executing any target script.
 rm -f "${GIT_CONFIG_TEMP}"
