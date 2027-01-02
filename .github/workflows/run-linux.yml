@@ -2,7 +2,7 @@ name: Linux Runner
 
 on:
   repository_dispatch:
-    types: [run-frontend, run-linux]
+    types: [run-frontend, run-backend, run-android, run-linux]
   workflow_dispatch:
     inputs:
       job:
@@ -11,6 +11,8 @@ on:
         default: frontend
         options:
           - frontend
+          - backend
+          - android
       sha:
         description: '40-char commit SHA (leave empty for default branch HEAD)'
         type: string
@@ -33,10 +35,10 @@ concurrency:
 
 jobs:
   execute:
-    name: Run Linux CI Job
+    name: Run Linux CI Job (${{ github.event.client_payload.job || inputs.job || 'frontend' }})
     if: github.actor == 'FfmpegZZZ'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout harness
         uses: actions/checkout@v4
@@ -45,9 +47,24 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
+        if: (github.event.client_payload.job || inputs.job || 'frontend') == 'frontend'
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Setup Go
+        if: (github.event.client_payload.job || inputs.job || 'frontend') == 'backend'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+
+      - name: Setup Java
+        if: (github.event.client_payload.job || inputs.job || 'frontend') == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
 
       - name: Execute isolated job
         env:
@@ -56,7 +73,7 @@ jobs:
           JOB_NAME: ${{ github.event.client_payload.job || inputs.job || 'frontend' }}
           TARGET_SHA: ${{ github.event.client_payload.sha || inputs.sha || '' }}
           UPLOAD_MODE: ${{ github.event.client_payload.upload_mode || inputs.upload_mode || 'on-failure' }}
-          STATUS_CONTEXT: ${{ github.event.client_payload.context || 'External CI / Frontend' }}
+          STATUS_CONTEXT: ${{ github.event.client_payload.context || format('External CI / {0}', github.event.client_payload.job || inputs.job || 'frontend') }}
           GITHUB_RUN_ID_TAG: ${{ github.run_id }}
         run: |
           chmod +x scripts/execute-private-job.sh
